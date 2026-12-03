@@ -120,6 +120,14 @@ void main() {
   });
 
   group('recurring keyword signals', () {
+    test('keeps confirmed auto-debits with a balance field', () {
+      final payment = parse(
+        'Auto-debit of INR 499 to Netflix on 05-11-26. Avbl Bal INR 8901.',
+      );
+      expect(payment!.amount, 499);
+      expect(payment.signal, RecurringSignal.autoDebit);
+    });
+
     test('detects auto-debit', () {
       expect(
         parse('Auto-debit of INR 499 to Netflix on 05-11-26')!.signal,
@@ -200,6 +208,9 @@ void main() {
       'Available balance in account XX12 is Rs 15,000.',
       'Get 20% off on Netflix. Promo valid today.',
       'Transaction of INR 999 at Amazon was declined.',
+      'Pre-debit intimation: Autopay of INR 649 for Netflix on 06-11-26.',
+      'INR 649 will be automatically debited for Netflix via UPI.',
+      'Autopay of INR 649 to Netflix failed due to insufficient funds.',
       'Your minimum amount due is Rs 500 by 10-11-26.',
       'Cashback offer: spend Rs 1000 and receive Rs 100.',
       'Login detected for your ICICI account. If not you call support.',

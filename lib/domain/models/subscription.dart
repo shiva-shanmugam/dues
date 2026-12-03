@@ -7,6 +7,25 @@ enum BillingCycle {
   const BillingCycle(this.label, this.days);
   final String label;
   final int days;
+
+  DateTime dateFrom(DateTime anchor, int occurrences) {
+    if (this == weekly) {
+      return DateTime(
+        anchor.year,
+        anchor.month,
+        anchor.day + days * occurrences,
+      );
+    }
+    final months = switch (this) {
+      weekly => 0,
+      monthly => 1,
+      quarterly => 3,
+      yearly => 12,
+    };
+    final target = DateTime(anchor.year, anchor.month + months * occurrences);
+    final lastDay = DateTime(target.year, target.month + 1, 0).day;
+    return DateTime(target.year, target.month, anchor.day.clamp(1, lastDay));
+  }
 }
 
 enum CommitmentCategory {

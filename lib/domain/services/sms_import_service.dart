@@ -59,49 +59,90 @@ class SmsImportService {
       ),
     );
 
-    final candidates = detector.detect(parsed);
+    final history = await repository.getTransactions();
+    final candidates =
+        detector.detect(
+          history
+              .where(
+                (item) =>
+                    !ignored.contains(item.merchant.toLowerCase()) &&
+                    !SmsTransactionParser.isUnconfirmedDebit(item.body),
+              )
+              .map(_fromRecord),
+        )..sort(
+          (a, b) =>
+              b.latestCharge.occurredAt.compareTo(a.latestCharge.occurredAt),
+        );
     final existing = await repository.getSubscriptions();
     final existingByMerchant = {
       for (final item in existing)
         if (item.normalizedMerchant != null)
-          item.normalizedMerchant!.toLowerCase(): item,
+          (item.normalizedMerchant!.toLowerCase(), item.currency): item,
+    };
+    final manuallyEditedMerchants = {
+      for (final item in existing)
+        if (item.normalizedMerchant != null && !item.isAutoDetected)
+          item.normalizedMerchant!.toLowerCase(),
     };
     final claimedSubscriptionIds = <String>{};
+    final reviewedIds = <String>{};
     for (final candidate in candidates) {
+      final merchantKey = (
+        candidate.merchant.toLowerCase(),
+        candidate.currency,
+      );
       final current =
-          existingByMerchant[candidate.merchant.toLowerCase()] ??
+          existingByMerchant[merchantKey] ??
           _legacyMetadataMatch(candidate, existing, claimedSubscriptionIds);
-      if (current != null) claimedSubscriptionIds.add(current.id);
-      // A manually adjusted subscription remains linked to its source SMS,
-      // but its price, cycle and due date are owned by the user.
-      if (current != null && !current.isAutoDetected) continue;
       if (current == null) {
+        if (manuallyEditedMerchants.contains(merchantKey.$1)) continue;
+        final id =
+            'review:${_slug(candidate.merchant)}:${candidate.cycle.name}';
+        if (!reviewedIds.add(id)) continue;
         await reviewRepository.saveCandidate(
           ReviewCandidate(
-            id: 'review:${_slug(candidate.merchant)}:${candidate.cycle.name}',
+            id: id,
             merchant: candidate.merchant,
             amount: candidate.amount,
             currency: candidate.currency,
             cycle: candidate.cycle,
-            nextDueDate: _futureDate(candidate.nextDueDate, candidate.cycle),
+            nextDueDate: candidate.nextDueDate,
             occurrences: candidate.occurrences,
             signal: candidate.signal?.name,
           ),
         );
         continue;
       }
+      existingByMerchant[merchantKey] = current;
+      // A single trial verification charge cannot reset a tracked renewal.
+      if (candidate.occurrences == 1 &&
+          candidate.signal == RecurringSignal.freeTrial) {
+        continue;
+      }
+      // A manually adjusted subscription retains its SMS history and custom
+      // fields. Apply only the newest valid evidence to a tracked subscription.
+      if (!claimedSubscriptionIds.add(current.id) || !current.isAutoDetected) {
+        continue;
+      }
+      final cycle = candidate.occurrences == 1
+          ? current.cycle
+          : candidate.cycle;
+      final charge = candidate.latestCharge;
+      final nextDueDate = cycle.dateFrom(charge.occurredAt, 1);
+      if (current.name == candidate.merchant &&
+          current.normalizedMerchant == candidate.merchant &&
+          current.amount == charge.amount &&
+          current.cycle == cycle &&
+          current.nextDueDate == nextDueDate) {
+        continue;
+      }
       await repository.saveSubscription(
-        Subscription(
-          id: current.id,
+        current.copyWith(
           name: candidate.merchant,
           normalizedMerchant: candidate.merchant,
-          amount: candidate.amount,
-          currency: candidate.currency,
-          cycle: candidate.cycle,
-          nextDueDate: _futureDate(candidate.nextDueDate, candidate.cycle),
-          isPaused: current.isPaused,
-          isAutoDetected: true,
-          category: current.category,
+          amount: charge.amount,
+          cycle: cycle,
+          nextDueDate: nextDueDate,
         ),
       );
     }
@@ -112,6 +153,19 @@ class SmsImportService {
       subscriptionsFound: candidates.length,
     );
   }
+
+  ParsedTransaction _fromRecord(TransactionRecord record) => ParsedTransaction(
+    messageId: record.id,
+    sender: record.sender,
+    rawBody: record.body,
+    rawMerchant: record.merchant,
+    merchant: record.merchant,
+    amount: record.amount,
+    currency: record.currency,
+    occurredAt: record.occurredAt,
+    isDebit: record.isDebit,
+    signal: RecurringSignal.values.asNameMap()[record.signal],
+  );
 
   Subscription? _legacyMetadataMatch(
     RecurringCandidate candidate,
@@ -141,13 +195,4 @@ class SmsImportService {
       .toLowerCase()
       .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
       .replaceAll(RegExp(r'^-|-$'), '');
-
-  DateTime _futureDate(DateTime date, BillingCycle cycle) {
-    var result = date;
-    final now = DateTime.now();
-    while (!result.isAfter(now)) {
-      result = result.add(Duration(days: cycle.days));
-    }
-    return result;
-  }
 }

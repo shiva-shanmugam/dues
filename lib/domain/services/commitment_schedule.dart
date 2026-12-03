@@ -21,13 +21,12 @@ abstract final class CommitmentSchedule {
 
     for (final subscription in subscriptions.where((item) => !item.isPaused)) {
       final anchor = _dateOnly(subscription.nextDueDate);
-      final step = _stepFor(subscription.cycle);
       var index = _initialIndex(anchor, start, subscription.cycle);
-      var due = step(anchor, index);
+      var due = subscription.cycle.dateFrom(anchor, index);
 
       while (due.isBefore(start)) {
         index++;
-        due = step(anchor, index);
+        due = subscription.cycle.dateFrom(anchor, index);
       }
 
       var guard = 0;
@@ -36,7 +35,7 @@ abstract final class CommitmentSchedule {
           CommitmentOccurrence(subscription: subscription, dueDate: due),
         );
         index++;
-        due = step(anchor, index);
+        due = subscription.cycle.dateFrom(anchor, index);
       }
     }
 
@@ -69,28 +68,6 @@ abstract final class CommitmentSchedule {
             1,
       BillingCycle.yearly => monthStart.year - anchor.year - 1,
     };
-  }
-
-  static DateTime Function(DateTime, int) _stepFor(BillingCycle cycle) {
-    return switch (cycle) {
-      BillingCycle.weekly => (anchor, index) => anchor.add(
-        Duration(days: 7 * index),
-      ),
-      BillingCycle.monthly => (anchor, index) => _addMonths(anchor, index),
-      BillingCycle.quarterly => (anchor, index) => _addMonths(
-        anchor,
-        index * 3,
-      ),
-      BillingCycle.yearly => (anchor, index) => _addMonths(anchor, index * 12),
-    };
-  }
-
-  static DateTime _addMonths(DateTime anchor, int months) {
-    final zeroBased = anchor.year * 12 + anchor.month - 1 + months;
-    final year = zeroBased ~/ 12;
-    final month = zeroBased % 12 + 1;
-    final lastDay = DateTime(year, month + 1, 0).day;
-    return DateTime(year, month, anchor.day.clamp(1, lastDay));
   }
 
   static DateTime _dateOnly(DateTime date) =>

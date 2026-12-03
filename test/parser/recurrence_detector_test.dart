@@ -36,8 +36,22 @@ void main() {
     expect(candidates, hasLength(1));
     expect(candidates.single.cycle, BillingCycle.monthly);
     expect(candidates.single.occurrences, 3);
-    expect(candidates.single.nextDueDate, DateTime(2026, 11, 4));
+    expect(candidates.single.nextDueDate, DateTime(2026, 11, 5));
   });
+
+  test(
+    'duplicate SMS on each charge date do not obscure the monthly pattern',
+    () {
+      final candidates = detector.detect([
+        transaction('Netflix', 649, DateTime(2026, 9, 5, 10)),
+        transaction('Netflix', 649, DateTime(2026, 9, 5, 11)),
+        transaction('Netflix', 649, DateTime(2026, 10, 5, 9)),
+        transaction('Netflix', 649, DateTime(2026, 10, 5, 10)),
+      ]);
+      expect(candidates.single.occurrences, 2);
+      expect(candidates.single.nextDueDate, DateTime(2026, 11, 5));
+    },
+  );
 
   test('detects weekly, quarterly, and yearly intervals', () {
     final candidates = detector.detect([

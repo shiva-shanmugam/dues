@@ -23,7 +23,6 @@ class SmsTransactionParser {
       r'\bOTP\b|ONE[ -]TIME PASSWORD|VERIFICATION CODE',
       caseSensitive: false,
     ),
-    RegExp(r'AVAILABLE (?:BALANCE|LIMIT)|AVBL BAL', caseSensitive: false),
     RegExp(
       r'PAYMENT (?:IS )?DUE|STATEMENT GENERATED|MINIMUM AMOUNT DUE',
       caseSensitive: false,
@@ -43,6 +42,19 @@ class SmsTransactionParser {
     r'\b(DEBITED|SPENT|PAID|SENT|PURCHASE|WITHDRAWN|CHARGED|AUTO[ -]?DEBIT(?:ED)?|AUTOPAY|MANDATE EXECUTED|TXN\s+(?:OF|FOR))\b',
     caseSensitive: false,
   );
+
+  static final _unconfirmedDebit = RegExp(
+    r'\b(?:PRE[ -]?DEBIT (?:NOTICE|ALERT|INTIMATION)|'
+    r'UPCOMING\s+(?:AUTO[ -]?DEBIT|AUTOPAY)|'
+    r'WILL\s+(?:BE\s+)?(?:AUTOMATICALLY\s+|AUTO[ -]?)?'
+    r'(?:DEBIT(?:ED)?|CHARGE(?:D)?|DEDUCT(?:ED)?|EXECUTE(?:D)?)|'
+    r'SCHEDULED\s+TO\s+(?:BE\s+)?(?:DEBIT(?:ED)?|CHARGE(?:D)?|EXECUTE(?:D)?)|'
+    r'DECLINED|UNSUCCESSFUL|FAILED)\b',
+    caseSensitive: false,
+  );
+
+  static bool isUnconfirmedDebit(String body) =>
+      _unconfirmedDebit.hasMatch(body);
 
   // INFO is also a legitimate part of business names (e.g. "Info Systems").
   // Treat it as a field only when marked as such or followed by a rail code.
@@ -69,7 +81,7 @@ class SmsTransactionParser {
     if (_creditPattern.hasMatch(body) && !_debitPattern.hasMatch(body)) {
       return null;
     }
-    if (!_debitPattern.hasMatch(body)) return null;
+    if (!_debitPattern.hasMatch(body) || isUnconfirmedDebit(body)) return null;
 
     final amount = _extractAmount(body);
     if (amount == null || amount <= 0) return null;
@@ -179,11 +191,10 @@ class SmsTransactionParser {
     final month = int.parse(match.group(2)!);
     var year = int.parse(match.group(3)!);
     if (year < 100) year += 2000;
-    try {
-      return DateTime(year, month, day, fallback.hour, fallback.minute);
-    } on ArgumentError {
-      return fallback;
-    }
+    final date = DateTime(year, month, day, fallback.hour, fallback.minute);
+    return date.day == day && date.month == month && !date.isAfter(fallback)
+        ? date
+        : fallback;
   }
 
   RecurringSignal? _signal(String body) {

@@ -8,6 +8,7 @@ class RecurringCandidate {
     required this.currency,
     required this.cycle,
     required this.nextDueDate,
+    required this.latestCharge,
     required this.occurrences,
     required this.signal,
   });
@@ -17,6 +18,7 @@ class RecurringCandidate {
   final String currency;
   final BillingCycle cycle;
   final DateTime nextDueDate;
+  final ParsedTransaction latestCharge;
   final int occurrences;
   final RecurringSignal? signal;
 }
@@ -25,10 +27,13 @@ class RecurrenceDetector {
   const RecurrenceDetector();
 
   List<RecurringCandidate> detect(Iterable<ParsedTransaction> transactions) {
-    final grouped = <String, List<ParsedTransaction>>{};
+    final grouped = <(String, String), List<ParsedTransaction>>{};
     for (final transaction in transactions.where((item) => item.isDebit)) {
       grouped
-          .putIfAbsent(transaction.merchant.toLowerCase(), () => [])
+          .putIfAbsent((
+            transaction.merchant.toLowerCase(),
+            transaction.currency,
+          ), () => [])
           .add(transaction);
     }
 
@@ -37,13 +42,17 @@ class RecurrenceDetector {
       group.sort((a, b) => a.occurredAt.compareTo(b.occurredAt));
       final clusters = _amountClusters(group);
       for (final cluster in clusters) {
-        final signalled = cluster
+        // A bank and a UPI app can both text about the same charge.
+        final byDay = {
+          for (final charge in cluster) _calendarDay(charge.occurredAt): charge,
+        };
+        final chargeDays = byDay.keys.toList();
+        final signalled = cluster.reversed
             .map((item) => item.signal)
             .whereType<RecurringSignal>()
             .firstOrNull;
-        if (cluster.length < 2 && signalled == null) continue;
         final cycle =
-            _inferCycle(cluster) ??
+            _inferCycle(chargeDays) ??
             (signalled == null ? null : BillingCycle.monthly);
         if (cycle == null) continue;
         final latest = cluster.last;
@@ -53,8 +62,9 @@ class RecurrenceDetector {
             amount: _median(cluster.map((item) => item.amount).toList()),
             currency: latest.currency,
             cycle: cycle,
-            nextDueDate: latest.occurredAt.add(Duration(days: cycle.days)),
-            occurrences: cluster.length,
+            nextDueDate: cycle.dateFrom(latest.occurredAt, 1),
+            latestCharge: latest,
+            occurrences: chargeDays.length,
             signal: signalled,
           ),
         );
@@ -80,13 +90,15 @@ class RecurrenceDetector {
   bool _similar(double a, double b) =>
       (a - b).abs() <= (a * .05).clamp(10, 250);
 
-  BillingCycle? _inferCycle(List<ParsedTransaction> cluster) {
-    if (cluster.length < 2) return null;
+  DateTime _calendarDay(DateTime date) =>
+      DateTime.utc(date.year, date.month, date.day);
+
+  BillingCycle? _inferCycle(List<DateTime> chargeDays) {
+    if (chargeDays.length < 2) return null;
     final intervals = <double>[];
-    for (var i = 1; i < cluster.length; i++) {
+    for (var i = 1; i < chargeDays.length; i++) {
       intervals.add(
-        cluster[i].occurredAt.difference(cluster[i - 1].occurredAt).inHours /
-            24,
+        chargeDays[i].difference(chargeDays[i - 1]).inDays.toDouble(),
       );
     }
     final days = _median(intervals);
