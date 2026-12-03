@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dues/core/theme/app_theme.dart';
 import 'package:dues/core/background/background_tasks.dart';
 import 'package:dues/presentation/shell/startup_gate.dart';
@@ -8,7 +10,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await initializeBackgroundTasks();
+  unawaited(
+    initializeBackgroundTasks().catchError((Object error) {
+      debugPrint(
+        'Dues could not schedule the daily scan: ${error.runtimeType}',
+      );
+    }),
+  );
   final container = ProviderContainer();
   try {
     await container.read(themeModeProvider.future);

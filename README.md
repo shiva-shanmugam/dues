@@ -17,7 +17,7 @@ dart run build_runner build
 flutter run
 ```
 
-On first launch, Dues explains why SMS access is needed before Android displays the `READ_SMS` permission prompt. Notification permission is requested only after SMS access is granted. If SMS access is declined, every manual feature remains available.
+On first launch, Dues explains why SMS access is needed before Android displays the `READ_SMS` permission prompt. Renewal alerts have a separate Android notification prompt. If SMS access is declined, manual tracking and its reminders remain available.
 
 ## Architecture
 
@@ -95,7 +95,9 @@ Parser tests include more than 25 realistic examples covering banks, cards, UPI 
 
 ## Notifications
 
-`flutter_local_notifications` schedules two local reminders at 09:00 local time: three days and one day before renewal. Inexact idle-safe alarms avoid exact-alarm permission. Scheduled-notification receivers restore alarms after reboot or app replacement. A daily WorkManager task re-reads Drift and reconciles schedules while the app is closed. Editing, pausing, deleting, or importing subscriptions also immediately reschedules reminders.
+`flutter_local_notifications` schedules reminders for 09:00 local time, three days and one day before the next renewal. Android can delay inexact alarms. The notification receivers restore scheduled reminders after reboot or app replacement. In **Config**, **Renewal alerts** reports blocked app or channel permissions, and **Test notification** posts to the same Android channel.
+
+With SMS access granted, an Android WorkManager job targets 06:00 device time every day. It reads the inbox and reconciles reminders on-device while Dues is closed. Android can defer the job because of battery management or device availability. If a scan was missed, reopening the app catches up. **Config → Last SMS scan** shows the most recent successful scan.
 
 Saving a subscription completes as soon as the database write succeeds. Reminder refresh runs separately, reports failures, and cannot leave the editor stuck loading. Turning renewal alerts off cancels scheduled reminders; background reconciliation respects the saved preference.
 

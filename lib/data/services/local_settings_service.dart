@@ -5,6 +5,12 @@ class LocalSettingsService {
 
   final AppDatabase database;
 
+  Stream<String?> watchString(String key) =>
+      (database.select(database.appSettings)
+            ..where((item) => item.key.equals(key)))
+          .watchSingleOrNull()
+          .map((row) => row?.value);
+
   Future<String> getString(String key, {required String fallback}) async {
     final row = await (database.select(
       database.appSettings,

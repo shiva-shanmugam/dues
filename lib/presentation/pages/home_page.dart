@@ -179,7 +179,7 @@ class HomePage extends ConsumerWidget {
         );
         return;
       }
-      final result = await ref.read(smsImportServiceProvider).import();
+      final result = await ref.read(localSmsScanProvider).scanNow();
       ref.invalidate(transactionsProvider);
       unawaited(ref.read(reminderSyncProvider).sync());
       if (messenger.mounted) {

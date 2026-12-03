@@ -5,17 +5,27 @@ import 'package:dues/presentation/providers/preferences_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 class ReminderSync {
-  ReminderSync(this.repository, this.notifications, this.readPreferences);
+  ReminderSync(
+    this.repository,
+    this.notifications,
+    this.readPreferences, {
+    this.serialize,
+  });
 
   final SubscriptionRepository repository;
   final NotificationService notifications;
   final Future<AppPreferences> Function() readPreferences;
+  final Future<void> Function(Future<void> Function())? serialize;
   int _generation = 0;
 
   Future<bool> sync() async {
     final generation = ++_generation;
     try {
-      await _sync(generation).timeout(const Duration(seconds: 8));
+      final locked = serialize;
+      Future<void> update() => _sync(generation);
+      await (locked == null ? update() : locked(update)).timeout(
+        const Duration(seconds: 8),
+      );
       return true;
     } catch (_) {
       return false;
@@ -39,6 +49,11 @@ final reminderSyncProvider = Provider(
   (ref) => ReminderSync(
     ref.watch(repositoryProvider),
     ref.watch(notificationServiceProvider),
-    () => ref.read(appPreferencesProvider.future),
+    () async => AppPreferences(
+      renewalAlertsEnabled: await ref
+          .read(localSettingsProvider)
+          .getBool('renewalAlertsEnabled', fallback: true),
+    ),
+    serialize: ref.watch(databaseProvider).serializedUpdate,
   ),
 );

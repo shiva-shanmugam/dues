@@ -96,7 +96,27 @@ class ChangeEvents extends Table {
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase({QueryExecutor? executor})
-    : super(executor ?? driftDatabase(name: 'dues'));
+    : super(
+        executor ??
+            driftDatabase(
+              name: 'dues',
+              native: DriftNativeOptions(
+                setup: (database) {
+                  database.execute('PRAGMA busy_timeout = 5000');
+                  database.execute('PRAGMA journal_mode = WAL');
+                },
+              ),
+            ),
+      );
+
+  /// The foreground app and the Android worker use separate connections.
+  /// Take SQLite's write lock before reading state for a read/modify/write job.
+  Future<T> serializedUpdate<T>(Future<T> Function() update) {
+    return transaction(() async {
+      await customStatement('UPDATE app_settings SET value = value WHERE 0');
+      return update();
+    });
+  }
 
   @override
   int get schemaVersion => 2;

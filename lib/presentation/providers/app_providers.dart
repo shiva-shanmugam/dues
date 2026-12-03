@@ -3,6 +3,7 @@ import 'package:dues/data/database/app_database.dart'
 import 'package:dues/data/repositories/drift_subscription_repository.dart';
 import 'package:dues/data/repositories/drift_review_repository.dart';
 import 'package:dues/data/services/local_settings_service.dart';
+import 'package:dues/data/services/local_sms_scan.dart';
 import 'package:dues/data/services/notification_service.dart';
 import 'package:dues/data/services/sms_inbox_service.dart';
 import 'package:dues/domain/models/subscription.dart';
@@ -41,6 +42,26 @@ final smsImportServiceProvider = Provider(
     repository: ref.watch(repositoryProvider),
     reviewRepository: ref.watch(reviewRepositoryProvider),
   ),
+);
+
+final localSmsScanProvider = Provider(
+  (ref) => LocalSmsScan(
+    ref.watch(databaseProvider),
+    ref.watch(localSettingsProvider),
+    ref.watch(smsImportServiceProvider),
+  ),
+);
+
+final lastSmsScanProvider = StreamProvider<DateTime?>(
+  (ref) => ref
+      .watch(localSettingsProvider)
+      .watchString(lastSmsScanSetting)
+      .map((value) => DateTime.tryParse(value ?? '')?.toLocal()),
+);
+
+final renewalNotificationsAllowedProvider = FutureProvider<bool>(
+  (ref) =>
+      ref.watch(notificationServiceProvider).areRenewalNotificationsEnabled(),
 );
 
 final subscriptionsProvider = StreamProvider<List<Subscription>>((ref) {

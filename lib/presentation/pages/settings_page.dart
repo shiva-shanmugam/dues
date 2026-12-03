@@ -52,6 +52,12 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   Widget build(BuildContext context) {
     final preferences = ref.watch(appPreferencesProvider);
     final current = preferences.value;
+    final notificationsAllowed = ref.watch(renewalNotificationsAllowedProvider);
+    final alertsEnabled = current?.renewalAlertsEnabled == true;
+    final alertsBlocked =
+        alertsEnabled &&
+        (notificationsAllowed.value == false || notificationsAllowed.hasError);
+    final lastScan = ref.watch(lastSmsScanProvider).value;
     final ignored = ref.watch(ignoredMerchantsProvider);
     final ignoredCount = ignored.value?.length;
 
@@ -89,18 +95,42 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               ),
               const DashedDivider(height: 1, dash: 2, gap: 4),
               LeaderLine(
+                label: 'DAILY SMS SCAN',
+                amount: smsGranted ? '6:00 AM' : 'SMS ACCESS REQUIRED',
+              ),
+              if (lastScan != null) ...[
+                const DashedDivider(height: 1, dash: 2, gap: 4),
+                LeaderLine(
+                  label: 'LAST SMS SCAN',
+                  amount:
+                      '${formatShortDate(lastScan)} · '
+                      '${TimeOfDay.fromDateTime(lastScan).format(context)}',
+                ),
+              ],
+              const DashedDivider(height: 1, dash: 2, gap: 4),
+              LeaderLine(
                 label: 'RENEWAL ALERTS',
                 amount: changingAlerts
                     ? 'SAVING...'
-                    : current?.renewalAlertsEnabled == true
+                    : alertsBlocked
+                    ? 'BLOCKED'
+                    : alertsEnabled
                     ? 'ON'
                     : 'OFF',
                 onTap: current == null || changingAlerts
                     ? null
-                    : () => _setAlerts(!current.renewalAlertsEnabled),
+                    : () => _setAlerts(!alertsEnabled || alertsBlocked),
               ),
               const DashedDivider(height: 1, dash: 2, gap: 4),
               const LeaderLine(label: 'REMINDER TIMING', amount: '3D + 1D'),
+              const DashedDivider(height: 1, dash: 2, gap: 4),
+              LeaderLine(
+                label: 'TEST NOTIFICATION',
+                amount: 'SEND',
+                onTap: alertsEnabled && !changingAlerts
+                    ? _testNotification
+                    : null,
+              ),
               const DashedDivider(height: 1, dash: 2, gap: 4),
               LeaderLine(
                 label: 'EXPORT CSV',
@@ -173,29 +203,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             .requestPermission()
             .timeout(const Duration(seconds: 30));
         if (!granted) {
-          if (!mounted) return;
-          final openSettings = await showDialog<bool>(
-            context: context,
-            builder: (context) => AlertDialog(
-              title: const Text('NOTIFICATIONS BLOCKED'),
-              content: const Text(
-                'Allow Dues notifications in Android settings, then tap renewal alerts again to enable them.',
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(context, false),
-                  child: const Text('CANCEL'),
-                ),
-                TextButton(
-                  onPressed: () => Navigator.pop(context, true),
-                  child: const Text('OPEN SETTINGS'),
-                ),
-              ],
-            ),
-          );
-          if (openSettings == true) {
-            await ref.read(notificationServiceProvider).openSettings();
-          }
+          await _showNotificationSettings();
           return;
         }
       }
@@ -209,7 +217,49 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     } catch (_) {
       _message('Could not update renewal alerts. Please try again.');
     } finally {
-      if (mounted) setState(() => changingAlerts = false);
+      if (mounted) {
+        ref.invalidate(renewalNotificationsAllowedProvider);
+        setState(() => changingAlerts = false);
+      }
+    }
+  }
+
+  Future<void> _testNotification() async {
+    ref.read(hapticsProvider).selectionClick();
+    try {
+      if (await ref.read(notificationServiceProvider).sendTestNotification()) {
+        _message('Test notification posted. Check your notification shade.');
+      } else {
+        await _showNotificationSettings();
+      }
+    } catch (_) {
+      _message('Could not send a test notification.');
+    }
+  }
+
+  Future<void> _showNotificationSettings() async {
+    if (!mounted) return;
+    final openSettings = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('NOTIFICATIONS BLOCKED'),
+        content: const Text(
+          'In Android settings, allow Dues notifications and enable the Renewal reminders channel.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('CANCEL'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('OPEN SETTINGS'),
+          ),
+        ],
+      ),
+    );
+    if (openSettings == true && mounted) {
+      await ref.read(notificationServiceProvider).openSettings();
     }
   }
 
@@ -293,7 +343,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         );
         return;
       }
-      final result = await ref.read(smsImportServiceProvider).import();
+      final result = await ref.read(localSmsScanProvider).scanNow();
       ref.invalidate(transactionsProvider);
       final synced = await ref.read(reminderSyncProvider).sync();
       if (mounted) setState(() => smsGranted = true);

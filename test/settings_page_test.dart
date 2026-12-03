@@ -27,6 +27,7 @@ void main() {
         repositoryProvider.overrideWithValue(repository),
         smsInboxProvider.overrideWithValue(const _FakeSmsService()),
         notificationServiceProvider.overrideWithValue(notifications),
+        lastSmsScanProvider.overrideWith((ref) => Stream.value(null)),
         reminderSyncProvider.overrideWithValue(
           _Sync(repository, notifications),
         ),
@@ -46,6 +47,11 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+
+    expect(find.text('DAILY SMS SCAN'), findsOneWidget);
+    await tester.tap(find.text('TEST NOTIFICATION'));
+    await tester.pumpAndSettle();
+    expect(notifications.testNotificationsSent, 1);
 
     for (final next in [ThemeMode.dark, ThemeMode.light, ThemeMode.system]) {
       await tester.tap(find.byKey(const ValueKey('theme-cycle')));
@@ -88,6 +94,14 @@ void main() {
       container.read(appPreferencesProvider).value!.renewalAlertsEnabled,
       isTrue,
     );
+
+    notifications.granted = false;
+    container.invalidate(renewalNotificationsAllowedProvider);
+    await tester.pumpAndSettle();
+    expect(find.text('BLOCKED'), findsOneWidget);
+    notifications.granted = true;
+    container.invalidate(renewalNotificationsAllowedProvider);
+    await tester.pumpAndSettle();
 
     await tester.ensureVisible(find.text('CURRENCY'));
     await tester.tap(find.text('CURRENCY'));
@@ -165,6 +179,18 @@ class _MemoryPreferences extends AppPreferencesController {
 class _Notifications extends NotificationService {
   bool granted = true;
   bool openedSettings = false;
+  int testNotificationsSent = 0;
+
+  @override
+  Future<bool> areRenewalNotificationsEnabled() async => granted;
+
+  @override
+  Future<bool> sendTestNotification() async {
+    if (!granted) return false;
+    testNotificationsSent++;
+    return true;
+  }
+
   @override
   Future<bool> requestPermission() async => granted;
   @override
